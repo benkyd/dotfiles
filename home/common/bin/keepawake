@@ -1,0 +1,19 @@
+#!/bin/sh
+# keepawake CMD...: run CMD on benpc without the PC being put to sleep under it.
+#
+# When an agent or job woke the PC (`pc on --agent`), homectl sleeps it again
+# after 20 minutes with nothing to do. Wrap long work in this (a build, a test
+# run, an agent's session) and pc-agent counts it as busy until it ends. It's
+# a systemd sleep lock named "keepawake"; your own Sleep button still wins.
+#
+#   keepawake make -j20
+#   keepawake claude -p "run the test suite and fix what fails"
+if [ $# -eq 0 ]; then
+  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+fi
+if ! command -v systemd-inhibit >/dev/null; then
+  # not benpc (the Mac never sleeps): just run it
+  exec "$@"
+fi
+exec systemd-inhibit --what=sleep:idle --who=keepawake --why="$*" --mode=block "$@"

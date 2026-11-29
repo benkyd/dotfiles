@@ -1,0 +1,68 @@
+#!/bin/sh
+# pc: Ben's desktop (benpc), through homectl (homectl/pc.go).
+#
+#   pc                   status: on or asleep, whose it is, what it's doing
+#   pc on                wake it as yours: nothing sleeps it automatically
+#   pc on --agent [why]  wake it for an agent or job: homectl sleeps it again
+#                        after 20 min with nothing to do (wrap long work on it
+#                        in `keepawake`). Waits until it answers on SSH.
+#   pc sleep             sleep it now, whatever it's doing, and keep jobs from
+#                        waking it until you do
+#
+# HOMECTL (default http://192.168.1.22:8100) is where homectl is.
+H=${HOMECTL:-http://192.168.1.22:8100}
+
+status() {
+  curl -fsS -m 10 "$H/api/pc" | python3 -c '
+import json, sys, datetime as dt
+p = json.load(sys.stdin)
+a = p.get("agent") or {}
+def ago(s):
+    m = int(s // 60)
+    if m < 60:
+        return "%d min" % m
+    if m < 2880:
+        return "%d h %d min" % (m // 60, m % 60)
+    return "%d d" % (m // 1440)
+if not p["known"]:
+    sys.exit(print("benpc: checking"))
+since = dt.datetime.fromisoformat(p["since"].replace("Z", "+00:00"))
+up = ago((dt.datetime.now(dt.timezone.utc) - since).total_seconds())
+if not p["on"]:
+    held = " · kept asleep: jobs cannot wake it" if p.get("held") else ""
+    sys.exit(print("benpc: asleep or off for " + up + held))
+if p["owner"] == "ben":
+    who = "yours, stays on"
+else:
+    who = "woken for a job (" + p.get("owner_why", "") + ")"
+    if p.get("sleep_in_s"):
+        who += ", sleeps in " + ago(p["sleep_in_s"]) + " if idle"
+doing = (a.get("busy_why") if a.get("busy") else "idle") if a else "no report from pc-agent"
+age = a.get("input_age_s")
+used = "" if age is None else " · in use" if age < 60 else " · used " + ago(age) + " ago"
+print("benpc: on for %s · %s · %s%s · ~%d W" % (up, who, doing, used, round(p.get("power_w", 0))))'
+}
+
+post() {
+  curl -fsS -m 15 -X POST "$H$1" | python3 -c 'import json,sys; print("benpc:", json.load(sys.stdin)["result"])'
+}
+
+case "${1:-status}" in
+  status) status ;;
+  on|wake)
+    if [ "$2" = "--agent" ]; then
+      post "/api/pc/wake?for=$(printf %s "${3:-agent}" | python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.stdin.read()))')" || exit 1
+      # wait for SSH, so the caller can carry straight on
+      i=0
+      until curl -fsS -m 5 "$H/api/pc" | grep -q '"on":true'; do
+        i=$((i + 1)); [ $i -gt 40 ] && { echo "benpc didn't come up in 2 minutes" >&2; exit 1; }
+        sleep 3
+      done
+      status
+    else
+      post /api/pc/wake
+    fi ;;
+  sleep|off) post /api/pc/sleep ;;
+  -h|--help|help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "pc: unknown command $1 (pc help)" >&2; exit 2 ;;
+esac

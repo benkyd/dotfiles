@@ -25,6 +25,7 @@ export NVM_DIR="$([ -z "${XDG_CONFIG_HOME-}" ] && printf %s "${HOME}/.nvm" || pr
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
 
 export PATH=$PATH:$HOME/.local/bin/
+export PATH=$HOME/bin:$PATH # the dotfiles' own scripts (pc, keepawake, clip, ...)
 export PATH=$PATH:$HOME/.cargo/env/
 export MAKEFLAGS="-j20"
 
