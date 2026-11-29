@@ -6,8 +6,8 @@
 #   pc on --agent [why]  wake it for an agent or job: homectl sleeps it again
 #                        after 20 min with nothing to do (wrap long work on it
 #                        in `keepawake`). Waits until it answers on SSH.
-#   pc sleep             sleep it now, whatever it's doing, and keep jobs from
-#                        waking it until you do
+#   pc sleep             sleep it now, whatever it's doing (jobs may still wake
+#                        it later)
 #   pc keepawake [-C DIR] CMD...
 #                        run CMD on benpc, kept awake until it ends (bin/keepawake).
 #                        From another machine it wakes it for an agent first and
@@ -34,8 +34,7 @@ if not p["known"]:
 since = dt.datetime.fromisoformat(p["since"].replace("Z", "+00:00"))
 up = ago((dt.datetime.now(dt.timezone.utc) - since).total_seconds())
 if not p["on"]:
-    held = " · kept asleep: jobs cannot wake it" if p.get("held") else ""
-    sys.exit(print("benpc: asleep or off for " + up + held))
+    sys.exit(print("benpc: asleep or off for " + up))
 if p["owner"] == "ben":
     who = "yours, stays on"
 else:
