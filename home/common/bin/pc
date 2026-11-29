@@ -80,8 +80,9 @@ case "${1:-status}" in
     if ! curl -fsS -m 10 "$H/api/pc" | grep -q '"on":true'; then
       "$0" on --agent "keepawake: $*" >/dev/null || exit 1
     fi
-    # the command line, quoted for the remote shell
-    remote=$(python3 -c 'import shlex,sys; d=sys.argv[1]; c=shlex.join(["bin/keepawake"]+sys.argv[2:]); print(("cd "+shlex.quote(d)+" && " if d else "")+c)' "$dir" "$@")
+    # the command line, quoted for the remote login shell (fish on benpc;
+    # $HOME is left for it to expand)
+    remote=$(python3 -c 'import shlex,sys; d=sys.argv[1]; c="$HOME/bin/keepawake "+shlex.join(sys.argv[2:]); print(("cd "+shlex.quote(d)+" && " if d else "")+c)' "$dir" "$@")
     exec ssh -t "${PC_HOST:-benpc.home}" "$remote" ;;
   -h|--help|help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0" ;;
   *) echo "pc: unknown command $1 (pc help)" >&2; exit 2 ;;
