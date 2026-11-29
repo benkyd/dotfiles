@@ -564,8 +564,30 @@ local function theme_file(ctx)
   return os.getenv("HOME") .. "/.cache/rex/theme-" .. device:gsub("[^%w%-]", "_")
 end
 
+-- client.theme.import reads a path on the app's machine, so only an app on this server's own
+-- machine (connected over the local Unix socket, as a Mac app) can import the theme file. An
+-- app reaching this server from elsewhere (the phone, another Mac over ssh://) would fail it,
+-- and one failed queued action stops the ones after it, so it isn't sent to those; pick
+-- Catppuccin Mocha once in that app's own Settings > Themes instead
+local function app_is_local(ctx)
+  local ok, list = pcall(rex.call, "client.list")
+  if ok and type(list) == "table" then
+    for _, c in ipairs(list.clients or {}) do
+      if c.client_id == ctx.client_id then
+        local p, info = c.principal or {}, c.info or {}
+        return p.transport == "unix" and info.platform == "macos"
+      end
+    end
+  end
+  return false
+end
+
 local function send_settings(ctx, with_theme)
-  if theme_text then
+  -- The settings go first, so the theme import, the action most likely to fail, can't stop them
+  for _, s in ipairs(my_settings) do
+    rex.client.queue(s[1], s[2])
+  end
+  if theme_text and app_is_local(ctx) then
     local path = theme_file(ctx)
     local f = io.open(path, "r")
     local last = f and f:read("*a")
@@ -584,9 +606,6 @@ local function send_settings(ctx, with_theme)
         f:close()
       end
     end
-  end
-  for _, s in ipairs(my_settings) do
-    rex.client.queue(s[1], s[2])
   end
 end
 
