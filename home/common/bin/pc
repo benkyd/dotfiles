@@ -8,6 +8,9 @@
 #                        in `keepawake`). Waits until it answers on SSH.
 #   pc sleep             sleep it now, whatever it's doing (jobs may still wake
 #                        it later)
+#   pc sleep --when-idle you're done with it: homectl sleeps it once it's had
+#                        nothing to do for 5 min (encodes, keepawake jobs and
+#                        SSH sessions still keep it up); touch it to keep it
 #   pc keepawake [-C DIR] CMD...
 #                        run CMD on benpc, kept awake until it ends (bin/keepawake).
 #                        From another machine it wakes it for an agent first and
@@ -54,6 +57,7 @@ post() {
 case "${1:-status}" in
   status) status ;;
   on|wake)
+    case "$2" in ""|--agent) ;; *) echo "pc on: unknown option $2 (pc help)" >&2; exit 2 ;; esac
     if [ "$2" = "--agent" ]; then
       post "/api/pc/wake?for=$(printf %s "${3:-agent}" | python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.stdin.read()))')" || exit 1
       # wait for SSH, so the caller can carry straight on
@@ -66,7 +70,12 @@ case "${1:-status}" in
     else
       post /api/pc/wake
     fi ;;
-  sleep|off) post /api/pc/sleep ;;
+  sleep|off)
+    case "$2" in
+      "") post /api/pc/sleep ;;
+      --when-idle|--idle|--when-done) post "/api/pc/sleep?when=idle" ;;
+      *) echo "pc sleep: unknown option $2 (pc help)" >&2; exit 2 ;;
+    esac ;;
   keepawake|run)
     shift
     dir=
