@@ -8,6 +8,11 @@
 #                        in `keepawake`). Waits until it answers on SSH.
 #   pc sleep             sleep it now, whatever it's doing, and keep jobs from
 #                        waking it until you do
+#   pc keepawake [-C DIR] CMD...
+#                        run CMD on benpc, kept awake until it ends (bin/keepawake).
+#                        From another machine it wakes it for an agent first and
+#                        runs CMD over SSH, in DIR (default: home); 20 min after
+#                        CMD ends with nothing else going on, it sleeps again.
 #
 # HOMECTL (default http://192.168.1.22:8100) is where homectl is.
 H=${HOMECTL:-http://192.168.1.22:8100}
@@ -63,6 +68,21 @@ case "${1:-status}" in
       post /api/pc/wake
     fi ;;
   sleep|off) post /api/pc/sleep ;;
-  -h|--help|help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  keepawake|run)
+    shift
+    dir=
+    if [ "$1" = "-C" ]; then dir=$2; shift 2; fi
+    [ $# -gt 0 ] || { echo "pc keepawake: no command" >&2; exit 2; }
+    if [ "$(hostname -s 2>/dev/null || hostname)" = benpc ]; then
+      [ -n "$dir" ] && { cd "$dir" || exit 1; }
+      exec "$HOME/bin/keepawake" "$@"
+    fi
+    if ! curl -fsS -m 10 "$H/api/pc" | grep -q '"on":true'; then
+      "$0" on --agent "keepawake: $*" >/dev/null || exit 1
+    fi
+    # the command line, quoted for the remote shell
+    remote=$(python3 -c 'import shlex,sys; d=sys.argv[1]; c=shlex.join(["bin/keepawake"]+sys.argv[2:]); print(("cd "+shlex.quote(d)+" && " if d else "")+c)' "$dir" "$@")
+    exec ssh -t "${PC_HOST:-benpc.home}" "$remote" ;;
+  -h|--help|help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0" ;;
   *) echo "pc: unknown command $1 (pc help)" >&2; exit 2 ;;
 esac
