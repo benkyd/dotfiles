@@ -204,42 +204,15 @@ local function session_tree(ctx)
   return tree
 end
 
-local choose_tree_dir = os.getenv("HOME") .. "/.config/rex"
-local choose_tree_source = choose_tree_dir .. "/choose-tree.c"
-local choose_tree_watcher = choose_tree_dir .. "/choose-tree-watcher.lua"
-
--- The picker is choose-tree.c, built per machine into ~/.cache/rex under a name taken from
--- the source, so a changed source is built again rather than an old build run. When the
--- build isn't there yet, the pane builds it first (a second or two, once), then runs it
-local choose_tree_bin
-do
-  local f = io.open(choose_tree_source, "r")
-  if f then
-    local src = f:read("*a")
-    f:close()
-    local h = 5381
-    for i = 1, #src do
-      h = (h * 33 + src:byte(i)) % 4294967296
-    end
-    choose_tree_bin = os.getenv("HOME") .. "/.cache/rex/choose-tree-" .. string.format("%.0f", h)
-  end
-end
-local function exists(path)
-  local f = path and io.open(path, "r")
-  if f then
-    f:close()
-    return true
-  end
-  return false
-end
-
--- sh -c this SOURCE BINARY ARGS...: build BINARY from SOURCE, then run it with ARGS. On
--- macOS only with the developer tools installed, as without them cc offers to install them
+-- sh -c this ARGS...: run ~/.cache/rex/choose-tree with ARGS, first building it from
+-- ~/.config/rex/choose-tree.c when it's missing or older than the source. It runs where the
+-- pane does, on the server, so the paths and the check are the server's own. On macOS only
+-- with the developer tools installed, as without them cc offers to install them
 local choose_tree_build = [[
-src=$1 bin=$2
-shift 2
+src=$HOME/.config/rex/choose-tree.c bin=$HOME/.cache/rex/choose-tree
 stop() { printf '%s\r\n(press enter)' "$1"; read -r _; exit 1; }
-if [ ! -x "$bin" ]; then
+if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
+  [ -f "$src" ] || stop "choose-tree.c is missing from ~/.config/rex"
   printf 'building choose-tree...\r\n'
   if [ "$(uname)" = Darwin ]; then
     tools=$(xcode-select -p 2>/dev/null) && [ -d "$tools" ] || stop "choose-tree needs the developer tools: run xcode-select --install"
@@ -309,21 +282,9 @@ rex.action{
     for i, h in ipairs(hosts) do
       labels[i] = clean(h)
     end
-    local args = { ctx.client_id or "", tree_records(session_tree(ctx)),
-                   "hosts:" .. table.concat(labels, US), "server:" .. clean(ctx.server),
-                   "watcher:" .. choose_tree_watcher }
-    local command
-    if exists(choose_tree_bin) then
-      command = { choose_tree_bin }
-    elseif choose_tree_bin then
-      command = { "/bin/sh", "-c", choose_tree_build, "sh", choose_tree_source, choose_tree_bin }
-    else
-      command = { "/bin/sh", "-c", "printf 'choose-tree.c is missing from ~/.config/rex\\r\\n(press enter)'; read -r _" }
-      args = {}
-    end
-    for _, a in ipairs(args) do
-      command[#command + 1] = a
-    end
+    local command = { "/bin/sh", "-c", choose_tree_build, "sh", ctx.client_id or "",
+                      tree_records(session_tree(ctx)), "hosts:" .. table.concat(labels, US),
+                      "server:" .. clean(ctx.server) }
     rex.session.new_layer{
       bounds = { 0.2, 0.15, 0.6, 0.6 },
       focus = true,
