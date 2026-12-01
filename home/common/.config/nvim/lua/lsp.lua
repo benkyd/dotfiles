@@ -88,6 +88,13 @@ vim.lsp.config('zls', {
             enable_build_on_save = true,
             build_on_save_step = 'check',
             warn_style = true,
+            enable_argument_placeholders = true, -- completing fn( inserts the parameters
+            completion_label_details = true,
+            semantic_tokens = 'full',
+            highlight_global_var_declarations = true,
+            inlay_hints_show_parameter_name = true,
+            inlay_hints_show_variable_type_hints = true,
+            inlay_hints_show_builtin = true,
         },
     },
 })
@@ -105,7 +112,10 @@ vim.lsp.enable({
     'html',
 })
 
+vim.lsp.inlay_hint.enable(true) -- parameter names and types inline
+
 vim.diagnostic.config({
+    float = { source = true, border = 'rounded' }, -- <C-w>d shows the full message
     virtual_text = true,
     virtual_lines = false,
     signs = {

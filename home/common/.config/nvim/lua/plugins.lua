@@ -190,6 +190,7 @@ return {
                 list = { selection = { preselect = false, auto_insert = true } },
                 documentation = { auto_show = true },
             },
+            signature = { enabled = true }, -- shows the current parameter inside fn(
             -- Snippets still come from the language servers, via vim.snippet
             sources = { default = { 'lsp', 'path', 'buffer' } },
             fuzzy = { implementation = 'prefer_rust_with_warning' },
@@ -202,6 +203,7 @@ return {
             { '<leader>F', function() require('conform').format({ lsp_format = 'fallback' }) end, desc = 'Format' },
         },
         opts = {
+            format_on_save = { timeout_ms = 1000, lsp_format = 'fallback' },
             formatters_by_ft = {
                 c = { 'clang-format' },
                 cpp = { 'clang-format' },
