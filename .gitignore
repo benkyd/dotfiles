@@ -5,3 +5,6 @@ result-*
 .DS_Store
 node_modules/
 /target
+
+# dot's per-machine profile, from before Nix
+/.machine
