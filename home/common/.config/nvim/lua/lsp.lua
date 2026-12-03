@@ -92,8 +92,8 @@ vim.lsp.config('zls', {
             semantic_tokens = 'full',
             highlight_global_var_declarations = true,
             inlay_hints_show_parameter_name = true,
-            inlay_hints_show_variable_type_hints = true,
-            inlay_hints_show_builtin = true,
+            inlay_hints_show_variable_type_hints = false,
+            inlay_hints_show_builtin = false,
         },
     },
 })
