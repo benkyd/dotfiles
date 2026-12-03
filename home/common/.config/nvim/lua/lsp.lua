@@ -80,13 +80,12 @@ vim.lsp.config('lua_ls', {
     },
 })
 
--- Zig: real compiler errors need build-on-save, which runs `zig build check`
--- (add a `check` step to build.zig to get them in a project)
+-- Zig: build-on-save is off as it is slow. Syntax and basic semantic errors
+-- still come from zls itself; run `zig build check` for full compiler errors.
 vim.lsp.config('zls', {
     settings = {
         zls = {
-            enable_build_on_save = true,
-            build_on_save_step = 'check',
+            enable_build_on_save = false,
             warn_style = true,
             enable_argument_placeholders = true, -- completing fn( inserts the parameters
             completion_label_details = true,

@@ -185,12 +185,16 @@ return {
                 preset = 'default', -- <C-y> accept, <C-e> close, <C-space> open
                 ['<Tab>'] = { 'select_next', 'snippet_forward', 'fallback' },
                 ['<S-Tab>'] = { 'select_prev', 'snippet_backward', 'fallback' },
+                ['<C-s>'] = { 'show_signature', 'hide_signature', 'fallback' },
             },
             completion = {
                 list = { selection = { preselect = false, auto_insert = true } },
                 documentation = { auto_show = true },
             },
-            signature = { enabled = true }, -- shows the current parameter inside fn(
+            signature = {
+                enabled = true, -- shows the current parameter inside fn(
+                trigger = { show_on_keyword = true, show_on_insert = true },
+            },
             -- Snippets still come from the language servers, via vim.snippet
             sources = { default = { 'lsp', 'path', 'buffer' } },
             fuzzy = { implementation = 'prefer_rust_with_warning' },
