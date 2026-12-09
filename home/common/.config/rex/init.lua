@@ -255,13 +255,14 @@ end
 --   enter/escape/q leave and put the tab layout back, and C-b w opens it: actions of this
 --   file that ask nothing of another host, so they run in every host's sessions, though there
 --   the app may not carry them out.
---   J/K swap the session down/up, 1-9 session by position, O unfold all, n new session,
---   N new session on a host, H switch host (these three leave the tree and put the tab
---   layout back first): actions of this file that do nothing in another host's session.
--- The sidebar exists only with vertical tabs, so C-b w switches to them if they aren't
--- showing, and leaving puts back whichever layout was showing when it opened. If that can't
--- happen (ctrl+c, or a host where the app didn't carry it out), the next action of this file
--- in this host's sessions puts it back first.
+--   J/K swap the session down/up, 1-9 go to that session and leave, O unfold all, n new
+--   session, N new session on a host, H switch host (these three leave the tree and put the
+--   tab layout back first): actions of this file that do nothing in another host's session.
+-- While the tree is open this host's first nine sessions are labelled "N · name", N being
+-- what jumps to them. The sidebar exists only with vertical tabs, so C-b w switches to them
+-- if they aren't showing. Leaving puts back the labels and whichever layout was showing when
+-- the tree opened; if that can't happen (ctrl+c, or another host's session) the next action
+-- of this file in this host's sessions does it first.
 rex.mode("tree", { exclusive = true })
 
 -- Where the tab layout the app had when the tree opened is kept until it's put back. A file,
@@ -306,10 +307,37 @@ local function tab_layout()
   return ok and tostring(out or ""):match("(%a+)") or nil
 end
 
--- Puts the tab layout back as it was when the tree opened, if the tree changed it. In another
--- host's session, where the app may not carry it out, the kept layout stays kept, so the next
--- action of this file in this host's sessions checks again
+-- A session label without the "N · " the tree puts in front of it
+local function unnumbered(label)
+  return (tostring(label or ""):gsub("^%d · ", ""))
+end
+
+-- Sets this server's session labels to "N · label" for the first nine (WITH true), or takes
+-- the numbers off again (WITH false), so the sidebar shows what 1-9 jump to
+local function number_sessions(with)
+  local ok, list = pcall(rex.call, "session.list")
+  for i, s in ipairs(ok and type(list) == "table" and list.sessions or {}) do
+    local want = unnumbered(s.label)
+    if with and i <= 9 then
+      want = i .. " · " .. want
+    end
+    if want ~= s.label then
+      local done, err = pcall(rex.call, "session.set_label", { session_id = s.session_id, label = want })
+      if not done then
+        note("number_sessions: set_label failed: " .. tostring(err))
+      end
+    end
+  end
+end
+
+-- Puts the tab layout back as it was when the tree opened, if the tree changed it, and takes
+-- the numbers off this server's session labels. In another host's session, where the app may
+-- not carry it out, the kept layout stays kept and the labels stay numbered, so the next
+-- action of this file in this host's sessions does both
 tree_restore = function(ctx)
+  if not in_other_host(ctx) then
+    number_sessions(false)
+  end
   local before = tree_before()
   if not before then
     return
@@ -356,6 +384,9 @@ rex.action{
   name = "tree_enter",
   title = "choose-tree (sidebar)",
   run = function(ctx, args)
+    if not in_other_host(ctx) then
+      number_sessions(true)
+    end
     local now = tab_layout() or "horizontal"
     if not tree_before() then
       set_tree_before(now)
@@ -390,17 +421,20 @@ tree_action{
   end,
 }
 
--- Goes to this server's INDEXth session, in sidebar order
+-- Goes to this server's INDEXth session, the one the tree numbered INDEX, and leaves the tree
 tree_action{
   name = "tree_session_index",
-  title = "Go to Session by Position",
+  title = "Go to Session by Number",
   args = { index = "number" },
   run = function(ctx, args)
-    local list = rex.call("session.list")
-    local s = list and list.sessions and list.sessions[args.index]
-    if s then
-      rex.client.queue("session.select", { session_id = s.session_id })
+    local ok, list = pcall(rex.call, "session.list")
+    local s = ok and type(list) == "table" and list.sessions and list.sessions[args.index]
+    if not s then
+      return
     end
+    rex.client.queue("session.select", { session_id = s.session_id })
+    rex.client.queue("client.mode.exit", {})
+    tree_restore(ctx)
   end,
 }
 
@@ -416,6 +450,7 @@ tree_action{
       local other = s.session_id == ctx.session_id and sessions[i + args.step]
       if other then
         tree_rex("session", "move", s.session_id, args.step > 0 and "--after" or "--before", other.session_id)
+        number_sessions(true)
         return
       end
     end
