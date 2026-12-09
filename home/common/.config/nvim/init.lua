@@ -14,7 +14,7 @@ if vim.env.TERM_PROGRAM == 'rex' or vim.env.SSH_TTY then
     }
 end
 
-vim.g.loaded_netrw = 1 -- fyler and oil replace netrw
+vim.g.loaded_netrw = 1 -- fyler replaces netrw
 vim.g.loaded_netrwPlugin = 1
 vim.o.colorcolumn = '80'
 vim.o.winborder = 'rounded' -- hover, diagnostic and completion popups

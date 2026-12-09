@@ -90,18 +90,31 @@ return {
         config = true,
     },
     {
-        -- Tree you can edit like oil, in a float. Enter unfolds a folder in
-        -- place; picking a file closes the float and opens it in your window
+        -- Tree you can edit, in a float. Enter unfolds a folder in place;
+        -- picking a file closes the float and opens it in your window
         'FylerOrg/fyler.nvim',
         lazy = false, -- it opens directories, e.g. `nvim .`
         dependencies = { 'nvim-tree/nvim-web-devicons' },
         keys = {
             { '<C-b>', function() require('fyler').toggle({ kind = 'floating' }) end, desc = 'File tree' },
+            {
+                '-',
+                function() require('fyler').open({ kind = 'floating', root_path = vim.fn.expand('%:p:h') }) end,
+                desc = "File tree at this file's folder",
+            },
         },
         opts = {
             follow_root_dir = false, -- don't change the working directory
             integrations = { icon = 'nvim_web_devicons' },
             extensions = { git = { enabled = true } },
+            -- Splits as in telescope, on top of fyler's own <C-v>/<C-s>; escape closes
+            mappings = {
+                n = {
+                    ['<C-X>'] = { action = 'select', args = { split = true }, desc = 'Open in horizontal split' },
+                    ['<C-H>'] = { action = 'select', args = { split = true }, desc = 'Open in horizontal split' },
+                    ['<Esc>'] = { action = 'close', desc = 'Close finder' },
+                },
+            },
             kind_presets = {
                 floating = {
                     border = 'rounded',
@@ -114,29 +127,6 @@ return {
             },
         },
     },
-    {
-        'stevearc/oil.nvim',
-        dependencies = { 'nvim-tree/nvim-web-devicons' },
-        keys = {
-            { '-', function() require('oil').open_float() end, desc = "Oil: this file's folder" },
-        },
-        opts = {
-            default_file_explorer = false, -- fyler opens directories
-            -- Splits as in telescope (<C-h> stays oil's own horizontal), escape closes
-            keymaps = {
-                ['<C-v>'] = { 'actions.select', opts = { vertical = true } },
-                ['<C-x>'] = { 'actions.select', opts = { horizontal = true } },
-                ['<Esc>'] = { 'actions.close', mode = 'n' },
-            },
-            float = {
-                max_width = 80,
-                max_height = 20,
-                border = 'rounded',
-                win_options = { winblend = 0 },
-            },
-        },
-    },
-
     -- EDITING
     {
         'nvim-treesitter/nvim-treesitter',
