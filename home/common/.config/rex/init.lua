@@ -3,16 +3,77 @@
 -- The first action defined here to run after this file loads sends my settings first (see
 -- "My settings" near the end). settings_once is set there; if Rex won't let rex.action be
 -- wrapped, the actions are defined as they are and only that is lost
-local settings_once
+-- tree_restore, set with the tree mode (C-b w), puts the tab layout back as it was before the
+-- tree opened, and runs first in every action here that isn't the tree's own. Neither runs
+-- in another host's session, where the app doesn't carry out what they ask.
+local settings_once, tree_restore
+
+-- Sets $rex to the rex CLI on this server
+local find_rex = [[
+rex=${REX_BIN_DIR:+$REX_BIN_DIR/rex}
+[ -x "$rex" ] || rex=$(command -v rex 2>/dev/null) || rex=
+[ -x "$rex" ] || rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+]]
+
+-- Appends MSG to ~/.cache/rex/tree.log, for when an action here can't do what it was asked
+local function note(msg)
+  local f = io.open(os.getenv("HOME") .. "/.cache/rex/tree.log", "a")
+  if f then
+    f:write(os.date("%Y-%m-%d %H:%M:%S ") .. msg .. "\n")
+    f:close()
+  end
+end
+
+-- This server's host_id, from its state directory, or nil if it can't be found
+local own_host_id
+do
+  local home = os.getenv("HOME") or ""
+  for _, dir in ipairs({ home .. "/Library/Application Support/rex", (os.getenv("XDG_STATE_HOME") or (home .. "/.local/state")) .. "/rex",
+                         (os.getenv("XDG_DATA_HOME") or (home .. "/.local/share")) .. "/rex" }) do
+    local f = io.open(dir .. "/host-id", "r")
+    if f then
+      own_host_id = f:read("*a"):match("([%w%-]+)")
+      f:close()
+      break
+    end
+  end
+end
+
+-- Sessions known to be another host's (true) or this server's (false)
+local session_away = {}
+
+-- Whether CTX is in another host's session: whether the server the session's calls reach
+-- reports a host_id other than this server's, as Rex's API says to tell. Asked once per session
+local function in_other_host(ctx)
+  if not (ctx and ctx.server and ctx.server ~= "" and ctx.session_id and own_host_id) then
+    return false
+  end
+  if session_away[ctx.session_id] == nil then
+    local ok, status = pcall(rex.call, "server.status")
+    local id = ok and type(status) == "table" and status.host_id
+    session_away[ctx.session_id] = id ~= nil and id ~= own_host_id
+    if id == nil then
+      note("server.status gave no host_id in " .. tostring(ctx.server) .. ": " .. tostring(ok and "no host_id" or status))
+    end
+  end
+  return session_away[ctx.session_id]
+end
+
 do
   local define = rex.action
   pcall(function()
     rex.action = function(t)
       local run = t.run
       if type(run) == "function" and t.name ~= "apply_my_settings" and t.name ~= "tmux_reload_config" then
+        local own = t.name:sub(1, 5) == "tree_"
         t.run = function(ctx, args)
-          if settings_once then
-            pcall(settings_once, ctx)
+          if not in_other_host(ctx) then
+            if settings_once then
+              pcall(settings_once, ctx)
+            end
+            if tree_restore and not own then
+              pcall(tree_restore, ctx)
+            end
           end
           return run(ctx, args)
         end
@@ -140,16 +201,8 @@ rex.bind("ctrl+b>shift+2", "pane.move_to_tab")
 -- tmux defaults: sessions
 rex.bind("ctrl+b>s", "session.switch")
 
--- choose-tree (C-b w) and find-window (C-b f) list this server's sessions with their tabs.
--- When the app is attached to another host, that host's server runs them, so they list its
--- sessions. choose-tree also lists the other hosts' sessions, read in the background once
--- it's open; jumping to one needs the app to agree, which it does only through its home
--- host, and the tree says so when it doesn't.
---
--- choose-tree is choose-tree.c in a floating pane, so it takes vim keys: j/k move, 1-9 go to
--- that session, enter goes, h/l fold, J/K reorder, r rename, x kill, n new, H switch host,
--- q closes. The switch is made by choose-tree-watcher.lua, which also puts focus and zoom back.
--- find-window is this server's list in Rex's picker, to filter by typing.
+-- find-window (C-b f) lists this server's sessions with their tabs in Rex's picker, to filter
+-- by typing. choose-tree (C-b w) is the sidebar tree further down.
 
 -- A tab's name: its label, or for an unnamed tab its program and folder
 local function tab_name(session_id, window, index)
@@ -169,9 +222,7 @@ local function tab_name(session_id, window, index)
   return fg.name .. " · " .. dir
 end
 
--- This server's sessions: { id, label, current, active, tabs = { { id, name, block } } }, block
--- being the tab's focused block. The current session also has block, the block that had
--- focus, and zoomed, whether its window was zoomed, so choose-tree can put both back.
+-- This server's sessions: { id, label, current, active, tabs = { { id, name } } }.
 -- session.view reads a session without attaching to it.
 local function session_tree(ctx)
   local tree = {}
@@ -187,16 +238,7 @@ local function session_tree(ctx)
         tabs = {},
       }
       for i, w in ipairs(view.windows) do
-        entry.tabs[i] = { id = w.window_id, name = tab_name(s.session_id, w, i), block = w.focused_block_id or "" }
-        if entry.current and w.window_id == entry.active then
-          local zoomed = w.zoomed_block_id or ""
-          entry.zoomed = zoomed ~= ""
-          if zoomed ~= "" then
-            entry.block = zoomed
-          else
-            entry.block = ctx.block_id or w.focused_block_id or ""
-          end
-        end
+        entry.tabs[i] = { id = w.window_id, name = tab_name(s.session_id, w, i) }
       end
       tree[#tree + 1] = entry
     end
@@ -204,99 +246,218 @@ local function session_tree(ctx)
   return tree
 end
 
--- sh -c this ARGS...: run ~/.cache/rex/choose-tree with ARGS, first building it from
--- ~/.config/rex/choose-tree.c when it's missing or older than the source. It runs where the
--- pane does, on the server, so the paths and the check are the server's own. On macOS only
--- with the developer tools installed, as without them cc offers to install them
-local choose_tree_build = [[
-src=$HOME/.config/rex/choose-tree.c bin=$HOME/.cache/rex/choose-tree
-stop() { printf '%s\r\n(press enter)' "$1"; read -r _; exit 1; }
-if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
-  [ -f "$src" ] || stop "choose-tree.c is missing from ~/.config/rex"
-  printf 'building choose-tree...\r\n'
-  if [ "$(uname)" = Darwin ]; then
-    tools=$(xcode-select -p 2>/dev/null) && [ -d "$tools" ] || stop "choose-tree needs the developer tools: run xcode-select --install"
-  fi
-  findcc() { cc=; for c in cc gcc clang tcc; do command -v "$c" >/dev/null 2>&1 && { cc=$c; return 0; }; done; return 1; }
-  if ! findcc && [ "$(uname)" = Linux ]; then
-    # no compiler: offer to install one with whatever package manager this host has
-    inst=
-    if command -v pacman >/dev/null 2>&1; then inst="pacman -S --needed --noconfirm gcc"
-    elif command -v apt-get >/dev/null 2>&1; then inst="sh -c 'apt-get update && apt-get install -y gcc libc6-dev'"
-    elif command -v dnf >/dev/null 2>&1; then inst="dnf install -y gcc"
-    elif command -v zypper >/dev/null 2>&1; then inst="zypper --non-interactive install gcc"
-    elif command -v apk >/dev/null 2>&1; then inst="apk add gcc musl-dev"
-    fi
-    [ -n "$inst" ] || stop "choose-tree needs a C compiler (cc, gcc or clang), and no known package manager was found"
-    [ "$(id -u)" = 0 ] || inst="sudo $inst"
-    printf 'choose-tree needs a C compiler. Install with: %s ? [y/N] ' "$inst"
-    read -r ans
-    case $ans in y|Y) eval "$inst" ;; esac
-    findcc || stop "choose-tree needs a C compiler (cc, gcc or clang)"
-  fi
-  [ -n "$cc" ] || findcc || stop "choose-tree needs a C compiler (cc, gcc or clang)"
-  dir=$(dirname "$bin")
-  mkdir -p "$dir" || stop "can't make $dir"
-  # cc can pick a Command Line Tools SDK newer than its linker reads ("unknown architecture"
-  # in libSystem.tbd), so on macOS a failed build is tried again with xcrun's macosx SDK
-  if "$cc" -O2 -o "$bin.tmp.$$" "$src" 2>"$bin.log" || { [ "$(uname)" = Darwin ] && sdk=$(xcrun --sdk macosx --show-sdk-path 2>/dev/null) && SDKROOT=$sdk "$cc" -O2 -o "$bin.tmp.$$" "$src" 2>"$bin.log"; }; then
-    mv -f "$bin.tmp.$$" "$bin"
-    for old in "$dir"/choose-tree-*; do
-      case $old in "$bin"|"$bin".*) ;; *) rm -rf "$old" ;; esac
-    done
-  else
-    rm -f "$bin.tmp.$$"
-    cat "$bin.log"
-    stop "choose-tree didn't build: the errors are above, and in $bin.log"
-  fi
-fi
-exec "$bin" "$@"
-]]
+-- choose-tree (C-b w): the vertical-tabs sidebar is the tree, and the tree mode gives it vim
+-- keys. Moving goes there at once, and the sidebar follows.
+--   j/k next/previous tab, on into the next/previous session at the ends, h/l fold/unfold
+--   the session, o fold the others, </> move the tab, r/R rename tab/session (staying in the
+--   tree), x then y close the session and X then y the tab (any other key cancels),
+--   ctrl+c leave as things are: Rex's own actions, which work in every host's sessions.
+--   enter/escape/q leave and put the tab layout back, and C-b w opens it: actions of this
+--   file that ask nothing of another host, so they run in every host's sessions, though there
+--   the app may not carry them out.
+--   J/K swap the session down/up, 1-9 session by position, O unfold all, n new session,
+--   N new session on a host, H switch host (these three leave the tree and put the tab
+--   layout back first): actions of this file that do nothing in another host's session.
+-- The sidebar exists only with vertical tabs, so C-b w switches to them if they aren't
+-- showing, and leaving puts back whichever layout was showing when it opened. If that can't
+-- happen (ctrl+c, or a host where the app didn't carry it out), the next action of this file
+-- in this host's sessions puts it back first.
+rex.mode("tree", { exclusive = true })
 
--- choose-tree.c reads the tree as records: RS (30) before each, US (31) between fields
-local RS, US = string.char(30), string.char(31)
-local function clean(s)
-  return (tostring(s or ""):gsub("[" .. RS .. US .. "]", " "))
-end
-local function tree_records(tree)
-  local out = {}
-  for _, s in ipairs(tree) do
-    out[#out + 1] = RS .. table.concat({ "S", clean(s.id), clean(s.label), clean(s.active),
-      s.current and "1" or "0", clean(s.block), s.zoomed and "1" or "0" }, US)
-    for _, t in ipairs(s.tabs) do
-      out[#out + 1] = RS .. table.concat({ "T", clean(t.id), clean(t.name), clean(t.block) }, US)
-    end
+-- Where the tab layout the app had when the tree opened is kept until it's put back. A file,
+-- so a config reload in between doesn't lose it
+local tree_layout_file = os.getenv("HOME") .. "/.cache/rex/tree-layout"
+
+-- The layout kept when the tree opened, "horizontal" or "vertical", or nil if none is kept
+local function tree_before()
+  local f = io.open(tree_layout_file, "r")
+  if not f then
+    return nil
   end
-  return RS .. table.concat(out)
+  local v = f:read("*a"):match("(%a+)")
+  f:close()
+  return v
 end
 
-rex.action{
-  name = "tmux_choose_tree",
-  title = "choose-tree",
-  run = function(ctx, args)
-    -- The other hosts' labels only: the picker reads their sessions itself, in the
-    -- background, as waiting on them here would hold up every key until they answered
-    local ok_hosts, hosts = pcall(rex.servers)
-    hosts = ok_hosts and type(hosts) == "table" and hosts or {}
-    local labels = {}
-    for i, h in ipairs(hosts) do
-      labels[i] = clean(h)
+-- Keeps LAYOUT as the one to put back, or forgets it when LAYOUT is nil
+local function set_tree_before(layout)
+  if not layout then
+    os.remove(tree_layout_file)
+    return
+  end
+  local f = io.open(tree_layout_file, "w")
+  if not f then
+    pcall(rex.exec, { "/bin/mkdir", "-p", os.getenv("HOME") .. "/.cache/rex" })
+    f = io.open(tree_layout_file, "w")
+  end
+  if f then
+    f:write(layout)
+    f:close()
+  end
+end
+
+-- The app's tab layout as its preferences hold it, "horizontal" or "vertical", or nil where
+-- they can't be read (a server that isn't on the app's Mac)
+local function tab_layout()
+  local ok, out = pcall(rex.exec, { "/usr/bin/defaults", "read", "com.superlogical.rex", "Workspace.tabStyle" })
+  if type(out) == "table" then
+    out = out.stdout
+  end
+  return ok and tostring(out or ""):match("(%a+)") or nil
+end
+
+-- Puts the tab layout back as it was when the tree opened, if the tree changed it. In another
+-- host's session, where the app may not carry it out, the kept layout stays kept, so the next
+-- action of this file in this host's sessions checks again
+tree_restore = function(ctx)
+  local before = tree_before()
+  if not before then
+    return
+  end
+  if not in_other_host(ctx) then
+    set_tree_before(nil)
+  end
+  local now = tab_layout()
+  if (now and now ~= before) or (not now and before ~= "vertical") then
+    rex.client.queue("client.tab_style.toggle", {})
+  end
+end
+
+-- Runs the rex CLI with ARGS: ok, its output, and its error text
+local function tree_rex(...)
+  local ok, out, err, code = pcall(rex.exec, { "/bin/sh", "-c", find_rex .. 'exec "$rex" "$@"', "sh", ... })
+  if not ok then
+    return false, "", tostring(out)
+  end
+  if type(out) == "table" then
+    out, err, code = out.stdout, out.stderr, out.exit_code or out.code
+  end
+  local done = code == nil or code == 0
+  return done, tostring(out or ""), tostring(err or "")
+end
+
+-- Defines a tree action like rex.action, that does nothing in another host's session, where
+-- the app doesn't carry out what the action asks of it
+local function tree_action(t)
+  local run = t.run
+  t.run = function(ctx, args)
+    if in_other_host(ctx) then
+      note(t.name .. ": skipped, in " .. tostring(ctx.server) .. "'s session")
+      return
     end
-    local command = { "/bin/sh", "-c", choose_tree_build, "sh", ctx.client_id or "",
-                      tree_records(session_tree(ctx)), "hosts:" .. table.concat(labels, US),
-                      "server:" .. clean(ctx.server) }
-    rex.session.new_layer{
-      bounds = { 0.2, 0.15, 0.6, 0.6 },
-      focus = true,
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        label = "choose-tree",
-        options = { shell = "none", login = false, command = command },
-      },
-    }
+    return run(ctx, args)
+  end
+  rex.action(t)
+end
+
+-- Shows the sidebar and enters the tree mode. Like tree_leave it runs in every host's
+-- session: it asks nothing of another host, so it can't hang there
+rex.action{
+  name = "tree_enter",
+  title = "choose-tree (sidebar)",
+  run = function(ctx, args)
+    local now = tab_layout() or "horizontal"
+    if not tree_before() then
+      set_tree_before(now)
+    end
+    if now ~= "vertical" then
+      rex.client.queue("client.tab_style.toggle", {})
+    end
+    rex.client.queue("client.mode.enter", { name = "tree" })
   end,
 }
-rex.bind("ctrl+b>w", "tmux_choose_tree")
+rex.bind("ctrl+b>w", "tree_enter")
+
+-- Leaves the tree mode and puts the tab layout back as it was when the tree opened
+rex.action{
+  name = "tree_leave",
+  title = "Leave Tree Mode",
+  run = function(ctx, args)
+    rex.client.queue("client.mode.exit", {})
+    tree_restore(ctx)
+  end,
+}
+
+-- Leaves the tree mode, puts the tab layout back, then performs ACTION
+tree_action{
+  name = "tree_leave_then",
+  title = "Leave Tree Mode and Run",
+  args = { action = "string" },
+  run = function(ctx, args)
+    rex.client.queue("client.mode.exit", {})
+    tree_restore(ctx)
+    rex.client.queue(args.action, {})
+  end,
+}
+
+-- Goes to this server's INDEXth session, in sidebar order
+tree_action{
+  name = "tree_session_index",
+  title = "Go to Session by Position",
+  args = { index = "number" },
+  run = function(ctx, args)
+    local list = rex.call("session.list")
+    local s = list and list.sessions and list.sessions[args.index]
+    if s then
+      rex.client.queue("session.select", { session_id = s.session_id })
+    end
+  end,
+}
+
+-- Swaps the current session with the one below (STEP 1) or above (STEP -1) on this server
+tree_action{
+  name = "tree_session_move",
+  title = "Swap Session",
+  args = { step = "number" },
+  run = function(ctx, args)
+    local list = rex.call("session.list")
+    local sessions = list and list.sessions or {}
+    for i, s in ipairs(sessions) do
+      local other = s.session_id == ctx.session_id and sessions[i + args.step]
+      if other then
+        tree_rex("session", "move", s.session_id, args.step > 0 and "--after" or "--before", other.session_id)
+        return
+      end
+    end
+  end,
+}
+
+-- Unfolds every session of this server in the sidebar, by ID, staying where it is
+tree_action{
+  name = "tree_expand_all",
+  title = "Unfold All Sessions",
+  run = function(ctx, args)
+    local ok, list = pcall(rex.call, "session.list")
+    for _, s in ipairs(ok and type(list) == "table" and list.sessions or {}) do
+      rex.client.queue("session.expand", { session_id = s.session_id })
+    end
+  end,
+}
+
+rex.bind("tree/j", "client.tab.next")
+rex.bind("tree/k", "client.tab.previous")
+rex.bind("tree/h", "session.collapse")
+rex.bind("tree/l", "session.expand")
+rex.bind("tree/o", "session.collapse_others")
+rex.bind("tree/shift+o", "tree_expand_all")
+rex.bind("tree/shift+j", "tree_session_move", { step = 1 })
+rex.bind("tree/shift+k", "tree_session_move", { step = -1 })
+rex.bind("tree/shift+,", "client.tab.move", { direction = "backward" })
+rex.bind("tree/shift+.", "client.tab.move", { direction = "forward" })
+for i = 1, 9 do
+  rex.bind("tree/" .. i, "tree_session_index", { index = i })
+end
+rex.bind("tree/r", "client.tab.rename")
+rex.bind("tree/shift+r", "session.rename")
+rex.bind("tree/x>y", "session.close")
+rex.bind("tree/shift+x>y", "client.tab.close")
+rex.bind("tree/n", "tree_leave_then", { action = "session.new" })
+rex.bind("tree/shift+n", "tree_leave_then", { action = "session.new.on_host" })
+rex.bind("tree/shift+h", "tree_leave_then", { action = "client.host.switch" })
+rex.bind("tree/enter", "tree_leave")
+rex.bind("tree/escape", "tree_leave")
+rex.bind("tree/q", "tree_leave")
+rex.bind("tree/ctrl+c", "client.mode.exit")
 -- Switch host without going through the menu: Rex's own dialog, on the client that pressed it
 rex.bind("ctrl+b>shift+w", "client.host.switch")
 
@@ -595,6 +756,9 @@ rex.action{
   name = "tmux_reload_config",
   title = "reload-config",
   run = function(ctx, args)
+    if tree_restore and not in_other_host(ctx) then
+      pcall(tree_restore, ctx)
+    end
     rex.client.queue("client.config.reload", {})
     send_settings(ctx, false)
   end,
