@@ -2,17 +2,32 @@
 -- bottom of this file: nvim-lspconfig supplies the server definitions and
 -- blink.cmp the completion. Rust is set up by rustaceanvim in plugins.lua.
 --
--- Built-in keys: K hover, grn rename, gra code action, grr references,
--- gri implementation, grt type definition, gO symbols, ]d/[d diagnostics,
--- <C-s> signature help (insert mode).
+-- Keys (my old ones, lspsaga behind the peeks): gd peek definition, gt peek
+-- type definition, gr finder, gD definition, gT type definition, gR
+-- references, gi implementation, gn/gN next/previous diagnostic, K hover,
+-- gI/gO incoming/outgoing calls, gf format, gw strip whitespace, <A-CR> code
+-- action, <leader>gr rename. Neovim's own grn/gra/grr/gri/grt, ]d/[d and
+-- <C-s> signature help (insert mode) still work.
 
 vim.api.nvim_create_autocmd('LspAttach', {
     callback = function(ev)
         local function map(lhs, rhs, desc)
             vim.keymap.set('n', lhs, rhs, { buffer = ev.buf, desc = desc })
         end
-        map('gd', vim.lsp.buf.definition, 'Go to definition')
-        map('gD', vim.lsp.buf.declaration, 'Go to declaration')
+        map('gd', '<Cmd>Lspsaga peek_definition<CR>', 'Peek definition')
+        map('gt', '<Cmd>Lspsaga peek_type_definition<CR>', 'Peek type definition')
+        map('gr', '<Cmd>Lspsaga finder<CR>', 'References and implementations')
+        map('gD', vim.lsp.buf.definition, 'Go to definition')
+        map('gT', vim.lsp.buf.type_definition, 'Go to type definition')
+        map('gR', vim.lsp.buf.references, 'References')
+        map('gi', vim.lsp.buf.implementation, 'Go to implementation')
+        map('gn', function() vim.diagnostic.jump({ count = 1, float = true }) end, 'Next diagnostic')
+        map('gN', function() vim.diagnostic.jump({ count = -1, float = true }) end, 'Previous diagnostic')
+        map('K', '<Cmd>Lspsaga hover_doc<CR>', 'Hover')
+        map('gI', '<Cmd>Lspsaga incoming_calls<CR>', 'Incoming calls')
+        map('gO', '<Cmd>Lspsaga outgoing_calls<CR>', 'Outgoing calls')
+        map('gf', function() require('conform').format({ bufnr = ev.buf, lsp_format = 'fallback' }) end, 'Format')
+        map('gw', '<Cmd>StripWhitespace<CR>', 'Strip trailing whitespace')
         map('<A-CR>', vim.lsp.buf.code_action, 'Code action')
         map('<leader>gr', vim.lsp.buf.rename, 'Rename')
 

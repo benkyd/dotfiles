@@ -122,6 +122,12 @@ return {
         },
         opts = {
             default_file_explorer = false, -- fyler opens directories
+            -- Splits as in telescope (<C-h> stays oil's own horizontal), escape closes
+            keymaps = {
+                ['<C-v>'] = { 'actions.select', opts = { vertical = true } },
+                ['<C-x>'] = { 'actions.select', opts = { horizontal = true } },
+                ['<Esc>'] = { 'actions.close', mode = 'n' },
+            },
             float = {
                 max_width = 80,
                 max_height = 20,
@@ -201,6 +207,17 @@ return {
         },
     },
     { 'j-hui/fidget.nvim', opts = {} }, -- language server progress
+    {
+        -- Peek definition, finder, hover and call hierarchy behind gd/gt/gr/K/gI/gO
+        'nvimdev/lspsaga.nvim',
+        lazy = false,
+        dependencies = { 'nvim-tree/nvim-web-devicons', 'nvim-treesitter/nvim-treesitter' },
+        opts = {
+            symbol_in_winbar = { enable = false },
+            lightbulb = { enable = false },
+            rename = { whole_project = false },
+        },
+    },
     {
         'stevearc/conform.nvim',
         keys = {
