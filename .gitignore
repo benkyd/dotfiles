@@ -9,3 +9,13 @@ __pycache__/
 
 # per-machine: which trust profile this machine uses (set on first run)
 /.machine
+
+# pi: credentials, provider configs and per-machine state never go public
+**/.pi/agent/auth.json
+**/.pi/agent/models*.json
+**/.pi/agent/apple-*.json
+**/.pi/agent/sessions/
+**/.pi/agent/sandbox/
+**/.pi/agent/tmp/
+**/.pi/agent/*.bak
+**/.pi/agent/*.bak.json
