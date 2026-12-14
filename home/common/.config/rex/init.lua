@@ -122,6 +122,20 @@ rex.action{
   end,
 }
 
+-- Enters copy mode and starts a search of the scrollback, towards DIRECTION: "backward" (up)
+-- or "forward" (down)
+rex.action{
+  name = "tmux_search",
+  title = "Search Scrollback",
+  args = { direction = "string" },
+  run = function(ctx, args)
+    rex.client.queue("pane.copy_mode.enter", {})
+    rex.client.queue("pane.copy_mode.search", { direction = args.direction })
+  end,
+}
+rex.bind("ctrl+b>/", "tmux_search", { direction = "backward" })
+rex.bind("ctrl+b>shift+/", "tmux_search", { direction = "forward" })
+
 -- Pane focus (~/.tmux.conf:23-26)
 rex.bind("ctrl+b>h", "pane.focus", { direction = "left" })
 rex.bind("ctrl+b>j", "pane.focus", { direction = "down" })
