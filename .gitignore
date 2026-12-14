@@ -19,3 +19,4 @@ __pycache__/
 **/.pi/agent/tmp/
 **/.pi/agent/*.bak
 **/.pi/agent/*.bak.json
+**/.pi/agent/npm/
