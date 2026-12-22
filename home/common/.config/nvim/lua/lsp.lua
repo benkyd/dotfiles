@@ -3,7 +3,8 @@
 -- blink.cmp the completion. Rust is set up by rustaceanvim in plugins.lua.
 --
 -- Keys (my old ones, lspsaga behind the peeks): gd peek definition, gt peek
--- type definition, gr finder, gD definition, gT type definition, gR
+-- type definition, gr finder, gDD definition (gDv / gDx in a split right /
+-- below, as Rex's C-b v / C-b x), gT type definition, gR
 -- references, gi implementation, gn/gN next/previous diagnostic, K hover,
 -- gI/gO incoming/outgoing calls, gf format, gw strip whitespace, <A-CR> code
 -- action, <leader>gr rename. Neovim's own grn/gra/grr/gri/grt, ]d/[d and
@@ -17,7 +18,9 @@ vim.api.nvim_create_autocmd('LspAttach', {
         map('gd', '<Cmd>Lspsaga peek_definition<CR>', 'Peek definition')
         map('gt', '<Cmd>Lspsaga peek_type_definition<CR>', 'Peek type definition')
         map('gr', '<Cmd>Lspsaga finder<CR>', 'References and implementations')
-        map('gD', vim.lsp.buf.definition, 'Go to definition')
+        map('gDD', vim.lsp.buf.definition, 'Go to definition')
+        map('gDv', function() vim.cmd.vsplit(); vim.lsp.buf.definition() end, 'Definition in split right')
+        map('gDx', function() vim.cmd.split(); vim.lsp.buf.definition() end, 'Definition in split below')
         map('gT', vim.lsp.buf.type_definition, 'Go to type definition')
         map('gR', vim.lsp.buf.references, 'References')
         map('gi', vim.lsp.buf.implementation, 'Go to implementation')
